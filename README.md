@@ -1,172 +1,61 @@
-# SmartRecruit - AI-Powered Resume Screening Platform
+# SmartRecruit
 
-SmartRecruit is an advanced AI-powered resume screening platform that leverages the Google Gemini API to analyze, score, and rank resumes for efficient and data-driven hiring decisions.
+FastAPI serves a private résumé review API. The React and TypeScript frontend in `frontend/` uses Supabase email/password sign-in, uploads PDF and DOCX files directly to private Storage and sends only record IDs to analysis endpoints. Gemini provides feedback. The weighted score measures document quality on a 100-point scale. It is not a job qualification or a hiring decision.
 
----
+## Before pushing
 
-## 🚀 Features
+The original project tracked an API key, local settings and candidate records. Replace the Gemini key, revoke the exposed key and check usage. The cleanup is staged in Git and keeps working copies on disk. Include the source changes, new files and staged removals together when committing. Review Git history and any copies or previous deployments before sharing. A commit removing files does not erase earlier versions. For a new public repository publish a clean source snapshot without the old history.
 
-### Core Features
-- AI-powered resume analysis using Google Gemini API
-- Multi-category scoring: completeness, technical skills, experience, education, presentation
-- Instant feedback with actionable suggestions
-- Support for PDF and DOCX resume formats
+## Set up a private preview
 
-### Batch Processing
-- Batch upload of up to 20 resumes simultaneously
-- Automated ranking of candidates based on overall scores
-- Comprehensive batch statistics and insights
-- CSV export of ranked results
-- Filtering and search by score ranges and categories
+1. Use a fresh Supabase project for testing. Run [the migration](supabase/migrations/202612200001_smartrecruit.sql) once in its SQL Editor. It creates two tables, a rate-limit function and a private `smartrecruit-resumes` bucket. Verify the project Storage size ceiling permits 10 MiB. Existing broad Storage policies in shared projects may grant unintended access.
+2. In Supabase Authentication enable email/password, disable public sign-ups and anonymous sign-ins, and create confirmed test users with passwords. The UI is sign-in only. Each account sees only its own documents. The access token is tab-scoped. Sign in again when it expires.
+3. Set the variables below in the local ignored `.env` and in Vercel project settings. Use separate preview and production credentials. Keep existing secrets out of commits and client bundles. For local setup merge the values into your existing file instead of overwriting it.
+4. Import the repository root as a [FastAPI project on Vercel](https://vercel.com/docs/frameworks/backend/fastapi). Use Python 3.14, Node 24 and no dashboard build or output-directory overrides. The build command in `vercel.json` installs the frontend dependencies and builds the four pages into `public/`. The entrypoint is `main.py`. Vercel serves `public/` directly. Keep the preview protected. Deploy again after environment changes.
+5. Check `/health` for both configuration flags. These check configuration presence only. Complete the preview checks below before processing any private documents.
 
----
+| Variable | Value |
+| --- | --- |
+| SUPABASE_URL | Project HTTPS URL on the standard supabase.co domain |
+| SUPABASE_PUBLISHABLE_KEY | Browser-safe sb_publishable_ key |
+| SUPABASE_SECRET_KEY | Server-only sb_secret_ key. Never use it in browser code |
+| GEMINI_API_KEY | Newly issued server-only Gemini API key |
+| GEMINI_MODEL | Defaults to gemini-3.8-flash. Verify model access in your project |
 
-## 🏗️ Architecture
+Use [Supabase's current API keys](https://supabase.com/docs/guides/getting-started/api-keys). The application expects the new prefixes. The private API verifies the user's access token with Supabase Auth on every request. Server-side queries using the privileged key always need owner filters. Browser uploads use the user's JWT and a policy restricted to reserved object paths. Check [Storage access policies](https://supabase.com/docs/guides/storage/security/access-control) after any policy change.
 
+## Local development
 
-```
-SmartRecruit/
-├── app/
-│   ├── api/                    # FastAPI routes
-│   │   ├── routes_upload.py    # Single and batch upload endpoints
-│   │   ├── routes_batch.py     # Batch analysis and ranking endpoints
-│   │   ├── routes_analysis.py  # Analysis endpoints
-│   │   └── routes_resume.py    # Resume management endpoints
-│   ├── core/                   # Configuration and security
-│   ├── services/               # Business logic
-│   │   ├── ai_analyzer.py      # Google Gemini AI integration
-│   │   ├── resume_parser.py    # PDF/DOCX parsing
-│   │   ├── scoring_engine.py   # Resume scoring system
-│   │   └── ranking_engine.py   # Candidate ranking system
-│   ├── storage/                # Data storage
-│   │   ├── data_models.py      # Pydantic models
-│   │   └── file_manager.py     # File-based storage
-│   └── utils/                  # Utilities
-├── frontend/                   # Web interface
-├── data/                       # File storage
-└── main.py                     # FastAPI application
+From the repository root in PowerShell, with Python 3.14 and Node 24+ installed, run
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+npm ci --prefix frontend --ignore-scripts
+npm run build --prefix frontend
+.\.venv\Scripts\python.exe -m pytest -q tests
+.\.venv\Scripts\ruff.exe check app main.py tests
+npm ci --prefix tests --ignore-scripts
+npm test --prefix tests
+.\.venv\Scripts\python.exe main.py
 ```
 
-## 🛠️ Installation
+Open http://127.0.0.1:8000. Use a fresh environment. The original `venv` points to an unavailable interpreter. Build the frontend before running FastAPI or the page tests. Vite writes generated files to the ignored `public/` directory. Edit the sources in `frontend/src/` and rerun the build to update the served pages. The tests mock external HTTP calls and use temporary Postgres with stand-ins for Supabase roles. No cloud keys are needed to run tests.
 
-### Prerequisites
-- Python 3.8+
-- Google Gemini API key
+For live frontend development, leave FastAPI running on port 8000 and run `npm run dev --prefix frontend` in another terminal. Open the Vite URL. It proxies `/api` to FastAPI. The four HTML entry points share React components, Tailwind CSS, a customized shadcn/ui Button and TanStack Query. Keep credentials in the backend environment. The browser obtains public configuration from `/api/v1/config`.
 
-### Setup
-1. Clone the repository:
-```bash
-git clone <repository-url>
-cd smartrecruit
-```
+## Workflow and limits
 
-2. Create virtual environment:
-```bash
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-```
+- The version 2 upload contract replaces multipart endpoints. POST JSON metadata to `/api/v1/upload`, optionally with `?batch=true`. Use the returned paths for direct uploads, then POST `/api/v1/resumes/{id}/confirm` and `/api/v1/analyze/{id}`. See `/openapi.json` for the current API. Legacy file-based endpoints and historical analysis IDs are retired.
+- Each record owns one immutable successful analysis stored as JSONB. A batch groups records by a shared ID. Results links to batch rankings and CSV. Statistics and rankings are computed from current rows. Deleting a record removes it from the batch. There is no automatic import of local candidate data.
+- The browser coordinates up to 20 files sequentially. Keep the tab open. Results → View batch → Resume unfinished items retries saved uploads. Re-upload missing files and delete abandoned rows. Processing claims expire after five minutes. There is no unattended worker. Per user, hourly limits are 30 upload reservations (single or batch) and 60 analysis attempts.
+- Files are limited to 10 MiB, 50,000 extracted characters and 30 PDF pages. Scanned PDFs without extractable text, encrypted PDFs and binary DOC files are unsupported. Text sent to Gemini may contain personal information despite contact redaction. Confirm authorization, provider terms and retention rules before use.
+- Records persist until deleted. Retry any deletion marked deleting. Remove user files before deleting the Auth account. Set a retention schedule and monitor failed uploads, provider usage and storage before expanding access.
 
-3. Install dependencies:
-```bash
-pip install -r requirements.txt
-```
+## Preview acceptance checks
 
-4. Set up environment variables:
-# Edit .env and add your Google Gemini API key
-```
+- Sign in as A, upload a synthetic PDF and DOCX, run analysis and check the same score appears in Results, batch and CSV. Verify a second account cannot read, modify or delete A's records or upload to A's paths.
+- Exercise a file above 4.5 MB, an invalid file, a mixed batch, an interruption and a failed Gemini call. Failures must have no score. Retry and check that already completed work is reused.
+- Redeploy and verify persistence. Delete the test data and confirm both bucket objects and database rows are gone. Review project access controls and costs before enabling production.
 
-5. Run the application:
-```bash
-python main.py
-```
-
-The application will be available at `http://localhost:8000`
-
-## 📊 API Endpoints
-
-### Single Resume Upload
-- `POST /api/v1/upload` - Upload a single resume
-- `GET /api/v1/resumes` - Get all uploaded resumes
-- `GET /api/v1/resumes/{resume_id}` - Get specific resume details
-- `DELETE /api/v1/resumes/{resume_id}` - Delete a resume
-
-
-## 🎯 Scoring System
-
-The platform uses a comprehensive scoring system with the following categories:
-
-### Scoring Categories
-1. **Completeness (20%)**: Contact info, sections, overall completeness
-2. **Technical Skills (25%)**: Quality and relevance of technical skills
-3. **Experience (25%)**: Work experience quality and duration
-4. **Education (15%)**: Educational background and qualifications
-5. **Presentation (15%)**: Formatting, structure, and readability
-
-### Scoring Algorithm
-- Base score of 100 points for each category
-- Additional points based on content analysis
-- AI analysis integration for enhanced accuracy
-- Weighted average calculation for overall score
-
-## 📈 Ranking System
-
-### Ranking Features
-- **Score-based Ranking**: Candidates ranked by overall score (descending)
-- **Category Analysis**: Detailed breakdown of category scores
-- **Statistical Insights**: Mean, median, percentiles, and distributions
-- **Top Performers**: Automatic identification of top candidates
-- **Filtering Options**: Filter by score ranges and categories
-
-### HR Statistics
-- Total candidates processed
-- Average, median, and percentile scores
-- Score distribution across ranges
-- Category-wise averages
-- Top performer highlights
-
-## 🎨 Frontend Features
-
-### Candidate Resume Upload
-- Drag-and-drop file upload
-- Real-time analysis progress
-- Detailed scoring breakdown
-- AI feedback and suggestions
-
-### HR Upload Interface
-- Multiple file selection
-- Batch processing status
-- Ranked candidate display
-- Interactive statistics dashboard
-- CSV download functionality
-
-## 🔧 Configuration
-
-### Environment Variables
-```env
-# AI APIs
-GEMINI_API_KEY=your_gemini_api_key_here
-
-# File handling
-MAX_FILE_SIZE=10485760  # 10MB
-ALLOWED_FILE_TYPES=pdf,docx,doc
-
-# Server configuration
-HOST=0.0.0.0
-PORT=8000
-DEBUG=true
-```
-
-### File Storage Structure
-```
-data/
-├── resumes/          # Uploaded resume files
-├── analyses/         # AI analysis results
-└── metadata/         # Batch results and rankings
-```
-
-## 🔒 Security Features
-- File type validation
-- File size limits
-- Secure file storage
-- Input sanitization
-- CORS configuration
+[Original architecture audit](ARCHITECTURE_AUDIT.md) describes the pre-migration snapshot.

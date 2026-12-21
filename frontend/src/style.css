@@ -1,0 +1,80 @@
+@import "tailwindcss";
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2")
+    format("woff2");
+}
+@theme {
+  --font-sans: Inter, system-ui, sans-serif;
+  --color-primary: #5145df;
+  --color-primary-foreground: #fff;
+}
+@layer base {
+  body {
+    @apply bg-slate-50 text-slate-900 antialiased;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 3px solid #958afa;
+    outline-offset: 3px;
+  }
+  h1 {
+    @apply text-3xl font-bold tracking-tight;
+  }
+  h2 {
+    @apply text-xl font-semibold tracking-tight;
+  }
+  p,
+  li,
+  summary,
+  h2,
+  h3 {
+    overflow-wrap: anywhere;
+  }
+  svg {
+    flex-shrink: 0;
+  }
+}
+@layer components {
+  .panel {
+    @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-7;
+  }
+  .muted {
+    @apply text-sm leading-6 text-slate-600;
+  }
+  .field {
+    @apply w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-base shadow-xs placeholder:text-slate-400 focus:border-primary focus:outline-2 focus:outline-offset-0 focus:outline-indigo-100;
+  }
+}
+.sky {
+  background: linear-gradient(
+    170deg,
+    #191945 2%,
+    #393494 32%,
+    #8877e9 58%,
+    #ffbca7 80%
+  );
+}
+dialog::backdrop {
+  background: #0d123760;
+  backdrop-filter: blur(3px);
+}
+progress {
+  border-radius: 10px;
+  overflow: hidden;
+  background: #ecebfd;
+  accent-color: var(--color-primary);
+}
+progress::-webkit-progress-bar {
+  background: #ecebfd;
+}
+progress::-webkit-progress-value {
+  background: var(--color-primary);
+  border-radius: 10px;
+}

@@ -1,61 +1,53 @@
-from fastapi import APIRouter, HTTPException
-from typing import List
-from app.storage.file_manager import file_manager
-from app.storage.data_models import ResumeResponse
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+
+from app.core.security import current_user
 
 router = APIRouter()
 
+
+def present(item):
+    return {
+        "id": item["id"],
+        "filename": item["filename"],
+        "file_size": item["file_size"],
+        "upload_date": item["created_at"],
+        "batch_id": item["batch_id"],
+        "status": item["status"],
+        "is_analyzed": item["status"] == "completed",
+        "analysis": item.get("analysis"),
+    }
+
+
+@router.get("/resumes")
+async def resumes(offset: int = Query(0, ge=0), db=Depends(current_user)):
+    rows = await db.rows(
+        order="created_at.desc,id.asc",
+        limit=50,
+        offset=offset,
+        select="id,filename,file_size,created_at,batch_id,status,score:analysis->overall_score",
+    )
+    return [dict(present(row), score=row.get("score")) for row in rows]
+
+
+@router.get("/resumes/{resume_id}")
 @router.get("/resumes/{resume_id}/details")
-async def get_resume_details(resume_id: str):
-    """Get detailed resume information including parsed content"""
-    try:
-        # Get metadata
-        metadata = file_manager.get_resume_metadata(resume_id)
-        if not metadata:
-            raise HTTPException(status_code=404, detail="Resume not found")
-        
-        # Get parsed content
-        parsed_content = file_manager.get_parsed_content(resume_id)
-        
-        # Get analyses
-        from pathlib import Path
-        from app.core.config import settings
-        
-        analyses = []
-        for analysis_file in Path(settings.analyses_dir).glob("*.json"):
-            try:
-                analysis = file_manager.get_analysis_result(analysis_file.stem)
-                if analysis and analysis.resume_id == resume_id:
-                    analyses.append(analysis.dict())
-            except:
-                continue
-        
-        return {
-            "metadata": metadata.dict(),
-            "parsed_content": parsed_content,
-            "analyses": analyses
-        }
-    
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+async def details(resume_id: UUID, db=Depends(current_user)):
+    return present(await db.get(resume_id))
+
+
+@router.delete("/resumes/{resume_id}", status_code=204)
+async def delete(resume_id: UUID, db=Depends(current_user)):
+    await db.delete(await db.get(resume_id))
+
 
 @router.get("/stats")
-async def get_stats():
-    """Get platform statistics"""
-    try:
-        resumes = file_manager.get_all_resumes()
-        
-        total_resumes = len(resumes)
-        analyzed_resumes = sum(1 for r in resumes if r.is_analyzed)
-        parsed_resumes = sum(1 for r in resumes if r.is_parsed)
-        
-        return {
-            "total_resumes": total_resumes,
-            "analyzed_resumes": analyzed_resumes,
-            "parsed_resumes": parsed_resumes,
-            "analysis_rate": round(analyzed_resumes / total_resumes * 100, 1) if total_resumes > 0 else 0
-        }
-    
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
+async def stats(db=Depends(current_user)):
+    total = await db.count()
+    analyzed = await db.count(status="eq.completed")
+    return {
+        "total_resumes": total,
+        "analyzed_resumes": analyzed,
+        "analysis_rate": 100 * analyzed / total if total else 0,
+    }
