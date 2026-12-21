@@ -22,10 +22,10 @@ export function Overview() {
           <Landscape />
         </div>
         <h1 className="max-w-md text-4xl tracking-tighter sm:text-5xl">
-          Résumé workspace
+          Resume workspace
         </h1>
         <p className="mt-4 mb-7 max-w-md leading-7 text-indigo-50">
-          Get feedback on a single résumé or review up to 20 documents side by
+          Get feedback on a single resume or review up to 20 documents side by
           side. Results stay in this tab until you clear them or close it.
         </p>
         <div className="flex flex-wrap gap-3">
@@ -35,7 +35,7 @@ export function Overview() {
           >
             <a href="/upload.html">
               <FileUp />
-              Upload résumé
+              Upload resume
             </a>
           </Button>
           <Button
@@ -60,7 +60,7 @@ export function Overview() {
 
       <div className="grid gap-4 sm:grid-cols-3">
         {[
-          { label: "Total résumés", value: reports.length, icon: Files },
+          { label: "Total resumes", value: reports.length, icon: Files },
           {
             label: "Highest score",
             value: reports.length ? Math.max(...scores) : "—",

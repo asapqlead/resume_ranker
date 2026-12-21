@@ -1,6 +1,6 @@
 # SmartRecruit
 
-Review a résumé or compare a batch of up to 20 PDF and DOCX files. FastAPI parses one document per request in memory, sends résumé text to Gemini for feedback and calculates a weighted document-quality score. Scores do not determine job suitability.
+Review a resume or compare a batch of up to 20 PDF and DOCX files. FastAPI parses one document per request in memory, sends resume text to Gemini for feedback and calculates a weighted document-quality score. Scores do not determine job suitability.
 
 ## Run locally
 

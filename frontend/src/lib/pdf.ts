@@ -16,7 +16,7 @@ export function pdf(rows: RecordData[]) {
   const content: Content[] = [];
   if (rows.length > 1) {
     content.push(
-      { text: "Résumé comparison", fontSize: 25, bold: true },
+      { text: "Resume comparison", fontSize: 25, bold: true },
       {
         text: rows.length + " documents  /  Ranked by overall score",
         color: muted,
@@ -46,7 +46,7 @@ export function pdf(rows: RecordData[]) {
   rows.forEach((r, i) => {
     content.push(
       {
-        text: rows.length > 1 ? "REPORT  /  " + (i + 1) : "RÉSUMÉ REPORT",
+        text: rows.length > 1 ? "REPORT  /  " + (i + 1) : "RESUME REPORT",
         pageBreak: rows.length > 1 ? "before" : undefined,
         color: purple,
         bold: true,
@@ -127,7 +127,7 @@ export function pdf(rows: RecordData[]) {
       color: muted,
       columns: [
         {
-          text: "Scores describe résumé quality only. Hiring decisions require human review.",
+          text: "Scores describe resume quality only. Hiring decisions require human review.",
         },
         { text: page + " / " + count, width: 60, alignment: "right" },
       ],
