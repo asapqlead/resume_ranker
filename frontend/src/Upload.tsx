@@ -1,20 +1,11 @@
-import { useRef, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { CloudUpload, Download, FileText, X } from "lucide-react";
-import {
-  request,
-  analyze,
-  reserve,
-  confirmUpload,
-  send,
-  download,
-  type Batch,
-  type Item,
-  type Config,
-} from "@/lib/api";
+import { useRef, useState, useEffect } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { CloudUpload, FileText, X } from "lucide-react";
+import { analyze } from "@/lib/api";
+import { useReports, add, capacity } from "@/lib/session";
+import { Reports } from "@/components/Reports";
 import { Button } from "@/components/ui/button";
-import { Report, Problem } from "@/components/Shared";
-
+import { Problem } from "@/components/Shared";
 function FilePicker({
   batch,
   choose,
@@ -59,177 +50,80 @@ function FilePicker({
           <span className="text-primary">browse files</span>
         </span>
         <span className="muted">
-          PDF or DOCX · 10 MiB per file{batch ? " · Up to 20 files" : ""}
+          PDF or DOCX · 4 MiB per file{batch ? " · Up to 20 files" : ""}
         </span>
       </button>
     </>
   );
 }
-function SingleResult({ item }: { item: Item }) {
-  const review = useMutation({ mutationFn: () => analyze(item.id) });
-  return (
-    <section className="panel">
-      <h2>{item.filename}</h2>
-      <div className="mt-5 flex flex-wrap gap-2">
-        {!review.data && (
-          <Button disabled={review.isPending} onClick={() => review.mutate()}>
-            {review.isPending ? "Analyzing…" : "Analyze résumé"}
-          </Button>
-        )}
-        {!review.isPending && (
-          <Button variant="outline" asChild>
-            <a href="/upload.html">Upload another</a>
-          </Button>
-        )}
-      </div>
-      <Problem error={review.error} />
-      {review.data && <Report data={review.data.analysis} />}
-    </section>
-  );
-}
-function Rankings({
-  id,
-  data,
-  resume,
-}: {
-  id: string;
-  data: Batch;
-  resume: (items: Item[]) => void;
-}) {
-  const csv = useMutation({ mutationFn: () => download(id) });
-  const pending = data.items.filter(
-    (item) => !["completed", "deleting"].includes(item.status),
-  );
-  return (
-    <section className="panel space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2>Batch results</h2>
-        {data.total_candidates > 0 && (
-          <Button
-            variant="outline"
-            disabled={csv.isPending}
-            onClick={() => csv.mutate()}
-          >
-            <Download />
-            Export CSV
-          </Button>
-        )}
-      </div>
-      <Problem error={csv.error} />
-      <dl className="grid grid-cols-2 gap-4 rounded-xl bg-indigo-50 p-5 sm:grid-cols-4">
-        {Object.entries({
-          Scored: data.total_candidates + " of " + data.total_files,
-          Average: data.summary_stats.average_score,
-          Median: data.summary_stats.median_score,
-          Status: data.status,
-        }).map(([label, value]) => (
-          <div key={label}>
-            <dt className="muted">{label}</dt>
-            <dd className="text-xl font-semibold capitalize">{value ?? "—"}</dd>
-          </div>
-        ))}
-      </dl>
-      {pending.length > 0 && (
-        <div className="space-y-3">
-          {pending.map((row) => (
-            <p key={row.id} className="muted">
-              {row.filename} · {row.status}
-            </p>
-          ))}
-          <Button onClick={() => resume(pending)}>
-            Resume unfinished items
-          </Button>
-        </div>
-      )}
-      {data.ranked_candidates.map((row) => (
-        <details key={row.resume_id} className="border-t border-slate-200 pt-4">
-          <summary className="font-semibold">
-            <span className="float-right ml-2 text-primary">
-              {row.analysis.overall_score}/100
-            </span>
-            #{row.rank} · {row.original_filename}
-          </summary>
-          <Report data={row.analysis} />
-        </details>
-      ))}
-    </section>
-  );
-}
-type Job = Item & { upload?: { file: File; path: string } };
-const batchId = new URLSearchParams(location.search).get("id");
-export function Upload({ config, batch }: { config: Config; batch: boolean }) {
-  const [id, setId] = useState(batch ? batchId : null);
-  const [files, setFiles] = useState<File[]>([]);
+
+const existing = new URLSearchParams(location.search).get("id");
+type Selection = { file: File; error?: string };
+
+export function Upload({ batch }: { batch: boolean }) {
+  const { reports } = useReports();
+  const [id, setId] = useState<string | null>(existing);
+  const [files, setFiles] = useState<Selection[]>([]);
   const [issue, setIssue] = useState<Error | null>(null);
   const [progress, setProgress] = useState("");
-  const [failures, setFailures] = useState<string[]>([]);
+  const items = id
+    ? reports.filter((r) => (batch ? r.batch_id : r.id) === id)
+    : [];
   const work = useMutation({
-    mutationFn: async (pending?: Job[]) => {
-      setIssue(null);
-      setFailures([]);
-      let currentId = id;
-      let jobs = pending;
-      if (!jobs) {
-        setProgress("Preparing upload…");
-        const reservation = await reserve(files, batch);
-        if (batch && reservation.batch_id) {
-          history.replaceState(null, "", "?id=" + reservation.batch_id);
-          currentId = reservation.batch_id;
-        }
-        jobs = reservation.uploads.map((slot, i) => ({
-          id: slot.id,
-          filename: files[i].name,
-          status: "uploading",
-          upload: { file: files[i], path: slot.path },
-        }));
-        setFiles([]);
-      }
-      const errors: string[] = [];
-      for (const [i, job] of jobs.entries()) {
-        const label = i + 1 + " of " + jobs.length + " · " + job.filename;
+    mutationFn: async () => {
+      capacity(files.length);
+      const group = id ?? crypto.randomUUID();
+      const failed: Selection[] = [];
+      for (const [i, { file }] of files.entries()) {
+        setProgress(
+          "Analyzing " + (i + 1) + " of " + files.length + " · " + file.name,
+        );
         try {
-          setProgress("Uploading " + label);
-          if (job.upload)
-            await send(config, job.upload.file, {
-              id: job.id,
-              path: job.upload.path,
-            });
-          else if (job.status === "uploading") await confirmUpload(job.id);
-          if (!batch) return job;
-          setProgress("Analyzing " + label);
-          await analyze(job.id);
+          const result = await analyze(file);
+          add([
+            {
+              ...result,
+              id: batch ? crypto.randomUUID() : group,
+              batch_id: batch ? group : null,
+              filename: file.name,
+              imported: false,
+            },
+          ]);
+          if (!id) {
+            history.replaceState(null, "", "?id=" + group);
+            setId(group);
+          }
         } catch (error) {
-          if (!batch || !sessionStorage.getItem("recruit-token")) throw error;
-          errors.push(
-            job.filename +
-              " — " +
-              (error instanceof Error ? error.message : "Failed to process."),
-          );
+          failed.push({
+            file,
+            error: error instanceof Error ? error.message : "Analysis failed.",
+          });
         }
       }
-      setFailures(errors);
-      if (pending) await ranking.refetch();
-      else setId(currentId);
+      setFiles(failed);
     },
   });
-  const ranking = useQuery({
-    queryKey: ["batch", id],
-    enabled: Boolean(id),
-    queryFn: () => {
-      if (!id || !/^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id))
-        throw Error("Invalid batch ID.");
-      return request<Batch>("/batch/ranked_results/" + id);
-    },
-  });
+  useEffect(() => {
+    if (!work.isPending) return;
+    function warn(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      e.returnValue = true;
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [work.isPending]);
   function choose(selection: File[]) {
     if (!selection.length) return;
-    const next = batch ? [...files, ...selection] : selection;
+    const next = batch
+      ? [...files, ...selection.map((file) => ({ file }))]
+      : selection.map((file) => ({ file }));
     if (
       next.length > (batch ? 20 : 1) ||
       next.some(
-        (file) =>
+        ({ file }) =>
           !file.size ||
-          file.size > 10485760 ||
+          file.size > 4194304 ||
+          file.name.length > 255 ||
           !/^.+\.(pdf|docx)$/i.test(file.name),
       )
     ) {
@@ -239,7 +133,7 @@ export function Upload({ config, batch }: { config: Config; batch: boolean }) {
             (batch
               ? "up to 20 non-empty PDF or DOCX files"
               : "one non-empty PDF or DOCX file") +
-            " up to 10 MiB each.",
+            " up to 4 MiB each.",
         ),
       );
       return;
@@ -252,78 +146,76 @@ export function Upload({ config, batch }: { config: Config; batch: boolean }) {
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1>{batch ? "Batch review" : "Upload résumé"}</h1>
-        {id && (
+        {id && !work.isPending && (
           <Button variant="outline" asChild>
-            <a href="/batch.html">New batch</a>
+            <a href={batch ? "/batch.html" : "/upload.html"}>
+              {batch ? "New batch" : "Upload another"}
+            </a>
           </Button>
         )}
       </div>
-      <Problem error={issue ?? work.error ?? ranking.error} />
+      <Problem error={issue ?? work.error} />
       {work.isPending ? (
         <div className="panel" role="status">
           <p className="font-semibold">{progress}</p>
           <p className="muted mt-2">
-            Keep this tab open until processing finishes.
+            Keep this tab open. Finished reports are added to Results as you go.
           </p>
         </div>
-      ) : (
-        <>
-          {failures.length > 0 && (
-            <div
-              role="alert"
-              className="space-y-2 rounded-xl bg-rose-50 p-4 text-sm text-rose-800"
-            >
-              {failures.map((error, i) => (
-                <p key={i}>{error}</p>
-              ))}
-            </div>
-          )}
-          {id ? (
-            ranking.data ? (
-              <Rankings
-                id={id}
-                data={ranking.data}
-                resume={(items) => work.mutate(items)}
-              />
-            ) : (
-              ranking.isFetching && <p role="status">Loading batch…</p>
-            )
-          ) : work.data ? (
-            <SingleResult item={work.data} />
-          ) : (
-            <section className="panel space-y-5">
-              <FilePicker batch={batch} choose={choose} />
-              {files.map((file, i) => (
-                <div key={i} className="flex items-center gap-3">
-                  <FileText className="text-primary" />
-                  <p className="min-w-0 flex-1">{file.name}</p>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label={"Remove " + file.name}
-                    onClick={() => {
-                      setFiles(files.filter((_, index) => i !== index));
-                      setIssue(null);
-                    }}
-                  >
-                    <X />
-                  </Button>
-                </div>
-              ))}
-              <p className="muted">
-                Only upload documents you have permission to review. Analysis
-                sends résumé text to Gemini.
-              </p>
+      ) : !id || files.length > 0 ? (
+        <section className="panel space-y-5">
+          {!id && <FilePicker batch={batch} choose={choose} />}
+          {files.map(({ file, error }, i) => (
+            <div key={i} className="flex items-center gap-3">
+              <FileText className="text-primary" />
+              <div className="min-w-0 flex-1">
+                <p>{file.name}</p>
+                {error && (
+                  <p role="alert" className="text-sm text-rose-700">
+                    {error}
+                  </p>
+                )}
+              </div>
               <Button
-                disabled={!files.length}
-                onClick={() => work.mutate(undefined)}
+                size="icon"
+                variant="ghost"
+                aria-label={"Remove " + file.name}
+                onClick={() => {
+                  setFiles(files.filter((_, index) => i !== index));
+                  setIssue(null);
+                }}
               >
-                {batch ? "Upload and analyze" : "Upload résumé"}
+                <X />
               </Button>
-            </section>
-          )}
-        </>
+            </div>
+          ))}
+          <p className="muted">
+            Only analyze documents you have permission to review. Gemini
+            receives résumé text. Reports stay in this tab and may include
+            personal information.
+          </p>
+          <Button
+            disabled={!files.length}
+            onClick={() => {
+              setIssue(null);
+              work.mutate();
+            }}
+          >
+            {files.some((f) => f.error)
+              ? "Retry unfinished files"
+              : batch
+                ? "Analyze batch"
+                : "Analyze résumé"}
+          </Button>
+        </section>
+      ) : (
+        !items.length && (
+          <p className="muted">
+            This report is no longer available in this tab.
+          </p>
+        )
       )}
+      <Reports items={items} />
     </div>
   );
 }

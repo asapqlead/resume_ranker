@@ -1,28 +1,20 @@
-import { useQuery } from "@tanstack/react-query";
+import { useReports } from "@/lib/session";
 import {
   ArrowUpRight,
-  FileCheck,
+  Trophy,
   Files,
   Layers,
   ChartPie,
   FileUp,
 } from "lucide-react";
-import { request } from "@/lib/api";
+
 import { Landscape } from "@/components/Landscape";
-import { Problem } from "@/components/Shared";
+import { Import } from "@/components/Reports";
 import { Button } from "@/components/ui/button";
 
-interface Stats {
-  total_resumes: number;
-  analyzed_resumes: number;
-  analysis_rate: number;
-}
 export function Overview() {
-  const stats = useQuery({
-    queryKey: ["stats"],
-    queryFn: () => request<Stats>("/stats"),
-  });
-  const data = stats.data;
+  const { reports } = useReports();
+  const scores = reports.map((row) => row.overall_score);
   return (
     <>
       <div className="sky relative isolate overflow-hidden rounded-3xl p-7 pb-36 text-white sm:p-12 sm:pb-40 md:pb-12">
@@ -34,7 +26,7 @@ export function Overview() {
         </h1>
         <p className="mt-4 mb-7 max-w-md leading-7 text-indigo-50">
           Get feedback on a single résumé or review up to 20 documents side by
-          side.
+          side. Results stay in this tab until you clear them or close it.
         </p>
         <div className="flex flex-wrap gap-3">
           <Button
@@ -58,21 +50,27 @@ export function Overview() {
         </div>
       </div>
       <div className="flex items-center justify-between">
-        <h2>Your activity</h2>
+        <h2>This session</h2>
         <Button variant="ghost" asChild>
           <a href="/results.html">
             View results <ArrowUpRight />
           </a>
         </Button>
       </div>
-      <Problem error={stats.error} />
+
       <div className="grid gap-4 sm:grid-cols-3">
         {[
-          { label: "Total résumés", value: data?.total_resumes, icon: Files },
-          { label: "Analyzed", value: data?.analyzed_resumes, icon: FileCheck },
+          { label: "Total résumés", value: reports.length, icon: Files },
           {
-            label: "Analysis rate",
-            value: data && Math.round(data.analysis_rate) + "%",
+            label: "Highest score",
+            value: reports.length ? Math.max(...scores) : "—",
+            icon: Trophy,
+          },
+          {
+            label: "Average score",
+            value: reports.length
+              ? (scores.reduce((a, b) => a + b, 0) / reports.length).toFixed(1)
+              : "—",
             icon: ChartPie,
           },
         ].map(({ label, value, icon: Icon }) => (
@@ -86,6 +84,15 @@ export function Overview() {
             </div>
           </article>
         ))}
+      </div>
+      <div className="panel flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2>Restore reports</h2>
+          <p className="muted">
+            Open a saved JSON export without sending it to Gemini.
+          </p>
+        </div>
+        <Import />
       </div>
     </>
   );

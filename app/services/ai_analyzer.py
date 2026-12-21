@@ -27,10 +27,14 @@ SCHEMA = {
 }
 
 
+def redact_contacts(text: str) -> str:
+    return re.sub(r"\S+@\S+|(?:\+?\d[ .()-]*){9,15}|https?://\S+", "[redacted]", text)
+
+
 async def analyze_resume(text: str) -> Assessment:
     if not config.AI_KEY:
         raise HTTPException(503, "Gemini is not configured.")
-    text = re.sub(r"\S+@\S+|(?:\+?\d[ .()-]*){9,15}|https?://\S+", "[redacted]", text)
+    text = redact_contacts(text)
     payload = {
         "systemInstruction": {"parts": [{"text": PROMPT}]},
         "contents": [{"role": "user", "parts": [{"text": text}]}],

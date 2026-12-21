@@ -1,15 +1,14 @@
 import os
 from pathlib import Path
 
-import httpx
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import routes_analysis, routes_batch, routes_resume, routes_upload
+from app.api import routes_analysis
 from app.core import config
 
-app = FastAPI(title="SmartRecruit", version="2.0.0")
+app = FastAPI(title="SmartRecruit", version="3.0.0")
 
 
 @app.middleware("http")
@@ -20,43 +19,17 @@ async def no_cache(request: Request, call_next):
     return response
 
 
-@app.exception_handler(httpx.HTTPError)
-async def upstream_error(request, exc):
-    return JSONResponse(
-        {"detail": "Storage or account service unavailable."}, status_code=503
-    )
-
-
 @app.get("/health")
 def health():
-    return {
-        "status": "ok",
-        "supabase_configured": config.configured(),
-        "ai_configured": bool(config.AI_KEY),
-    }
+    return {"status": "ok", "ai_configured": bool(config.AI_KEY)}
 
 
-@app.get("/api/v1/config")
-def public_config():
-    if not config.configured():
-        raise HTTPException(
-            503, "Set Supabase environment variables before signing in."
-        )
-    return {"url": config.URL, "key": config.PUBLIC_KEY}
+app.include_router(routes_analysis.router, prefix="/api/v1")
 
-
-for module in (routes_upload, routes_analysis, routes_resume, routes_batch):
-    app.include_router(module.router, prefix="/api/v1")
-
-# Vercel serves public at the CDN. The local server mirrors those paths.
-if not os.getenv("VERCEL"):
-    app.mount(
-        "/",
-        StaticFiles(directory=Path(__file__).parent / "public", html=True),
-        name="public",
-    )
-
-else:
+public = Path(__file__).parent / "public"
+if not os.getenv("VERCEL") and public.is_dir():
+    app.mount("/", StaticFiles(directory=public, html=True), name="public")
+elif os.getenv("VERCEL"):
 
     @app.get("/", include_in_schema=False)
     def home():

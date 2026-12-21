@@ -1,20 +1,18 @@
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   QueryClient,
   QueryClientProvider,
-  useMutation,
-  useQuery,
+  useIsMutating,
 } from "@tanstack/react-query";
-import { LayoutDashboard, FileUp, Layers, Files, LogOut } from "lucide-react";
-import { request, signOut, token, type Config } from "@/lib/api";
+import { LayoutDashboard, FileUp, Layers, Files, Trash2 } from "lucide-react";
+import { clear, useReports } from "@/lib/session";
 import { Brand } from "@/components/Shared";
 import { Button } from "@/components/ui/button";
-import { SignIn } from "./SignIn";
 import { Overview } from "./Overview";
 import { Results } from "./Results";
 import { Upload } from "./Upload";
 import "./style.css";
-
 const pages = [
   { href: "/", name: "Overview", icon: LayoutDashboard },
   { href: "/upload.html", name: "Upload", icon: FileUp },
@@ -23,34 +21,18 @@ const pages = [
 ];
 const path = location.pathname.replace("/index.html", "/");
 const client = new QueryClient({
-  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+  defaultOptions: {
+    mutations: { retry: false, networkMode: "always", gcTime: 0 },
+  },
 });
-// History can restore a page rendered under an earlier session.
+// Restored history entries must not show reports cleared on a later page.
 window.addEventListener("pageshow", (event) => {
-  if (event.persisted && token !== sessionStorage.getItem("recruit-token"))
-    location.reload();
+  if (event.persisted) location.reload();
 });
 function App() {
-  const config = useQuery({
-    queryKey: ["config"],
-    queryFn: () => request<Config>("/config"),
-    staleTime: Infinity,
-  });
-  const logout = useMutation({ mutationFn: signOut });
-  if (token && config.isPending)
-    return (
-      <p className="p-10" role="status">
-        Opening workspace…
-      </p>
-    );
-  if (!token || !config.data)
-    return (
-      <SignIn
-        config={config.data}
-        error={config.error}
-        retry={config.refetch}
-      />
-    );
+  const { reports, warning } = useReports();
+  const [session, setSession] = useState(0);
+  const busy = useIsMutating() > 0;
   return (
     <>
       <header className="border-b border-slate-200 bg-white">
@@ -73,20 +55,38 @@ function App() {
             ))}
           </nav>
           <Button
+            size="sm"
             variant="ghost"
-            disabled={logout.isPending}
-            onClick={() => logout.mutate(config.data)}
+            disabled={busy || (!reports.length && !warning)}
+            onClick={() => {
+              if (
+                confirm(
+                  "Clear all SmartRecruit results from this tab? Download a JSON copy first if you want to restore them.",
+                )
+              ) {
+                clear();
+                setSession((n) => n + 1);
+              }
+            }}
           >
-            <LogOut />
-            Sign out
+            <Trash2 />
+            Clear session
           </Button>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl space-y-7 px-4 py-9 md:px-8 md:py-12">
+      <main
+        key={session}
+        className="mx-auto max-w-6xl space-y-7 px-4 py-9 md:px-8 md:py-12"
+      >
+        {warning && (
+          <p role="alert" className="rounded-xl bg-amber-100 p-4">
+            {warning}
+          </p>
+        )}
         {path === "/results.html" ? (
           <Results />
         ) : path === "/upload.html" || path === "/batch.html" ? (
-          <Upload config={config.data} batch={path === "/batch.html"} />
+          <Upload batch={path === "/batch.html"} />
         ) : (
           <Overview />
         )}

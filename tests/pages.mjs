@@ -7,22 +7,23 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const page = process.argv[2];
 if (!page) {
-  for (const name of ["login", "index", "results", "batch", "upload"]) {
+  for (const name of ["index", "upload", "batch", "results"]) {
     const child = spawnSync(
       process.execPath,
       [fileURLToPath(import.meta.url), name],
-      { stdio: "inherit", timeout: 15000 },
+      { stdio: "inherit", timeout: 30000 },
     );
     assert.equal(child.status, 0, name);
   }
-  console.log("Page smoke checks passed");
+  console.log(
+    "Dashboard, uploads, retries, downloads, import and session checks passed",
+  );
 } else {
-  const name = page === "login" ? "index" : page;
-  const file = new URL("../public/" + name + ".html", import.meta.url);
+  const file = new URL("../public/" + page + ".html", import.meta.url);
   const { window } = new JSDOM(fs.readFileSync(file, "utf8"), {
-    url: "https://example.test/" + name + ".html",
+    url: "https://example.test/" + page + ".html",
   });
-  globalThis.window = window;
+  globalThis.window = globalThis.self = window;
   for (const key of [
     "document",
     "sessionStorage",
@@ -30,97 +31,48 @@ if (!page) {
     "history",
     "MutationObserver",
     "HTMLElement",
-    "FormData",
+    "HTMLAnchorElement",
+    "XMLHttpRequest",
   ])
     globalThis[key] = window[key];
-  if (page !== "login") sessionStorage.setItem("recruit-token", "test");
-  const filename = "<b>test</b>.pdf";
-  const calls = [];
-  const id = "11111111-1111-1111-1111-111111111111";
+  globalThis.confirm = () => true;
+  const key = "smartrecruit.reports.v1";
   const analysis = {
     overall_score: 72,
-    category_scores: { experience: 70 },
-    feedback: "<b>Good</b>",
-    suggestions: [],
-    highlights: { top_skills: ["Python"] },
+    category_scores: {
+      completeness: 90,
+      technical_skills: 70,
+      experience: 75,
+      education: 65,
+      presentation: 58,
+    },
+    feedback: "<b>Good</b> use of technical examples.",
+    suggestions: ["Describe measurable outcomes."],
+    skills: ["Python", "SQL"],
+    experience: ["Work experience"],
+    education: [],
+    model: "test-model",
+    analysis_date: "2026-01-01T00:00:00Z",
   };
-  let done = false,
-    deleted = false;
+  const saved = {
+    ...analysis,
+    id: crypto.randomUUID(),
+    filename: "Saved.pdf",
+    batch_id: null,
+    imported: false,
+  };
+  if (page === "results") sessionStorage.setItem(key, JSON.stringify([saved]));
+  const calls = [];
   globalThis.fetch = async (url, options) => {
-    calls.push(url);
-    if (url.endsWith("/config"))
-      return Response.json({
-        url: "https://test.supabase.co",
-        key: "sb_publishable_test",
-      });
-    if (url.includes("/auth/v1/token")) {
-      assert.equal(options.headers.apikey, "sb_publishable_test");
-      assert.deepEqual(JSON.parse(options.body), {
-        email: "user@example.test",
-        password: "test-password",
-      });
-      return Response.json({}, { status: 400 });
-    }
-    assert.equal(options.headers.Authorization, "Bearer test");
-    if (url.endsWith("/download_csv"))
-      return new Response("Rank,Score", {
-        headers: { "Content-Type": "text/csv" },
-      });
-    if (url.endsWith("/resumes/" + id) && options.method === "GET")
-      return Response.json({ analysis });
-    if (url.includes("/resumes?"))
-      return Response.json(
-        deleted
-          ? []
-          : [
-              {
-                filename,
-                id,
-                status: done ? "completed" : "ready",
-                is_analyzed: done,
-                score: done ? 72 : null,
-                upload_date: "2026-01-01",
-              },
-            ],
-      );
-    if (url.endsWith("/resumes/" + id) && options.method === "DELETE") {
-      deleted = true;
-      return new Response(null, { status: 204 });
-    }
-    if (url.includes("/upload?")) {
-      assert.deepEqual(JSON.parse(options.body), [{ filename, file_size: 4 }]);
-      return Response.json({
-        batch_id: page === "batch" ? id : null,
-        uploads: [{ id, path: "test.pdf" }],
-      });
-    }
-    if (url.includes("/analyze/")) {
-      if (
-        page === "batch" &&
-        !calls.some((c) => c.includes("/ranked_results/"))
-      )
-        return Response.json({ detail: "Try again" }, { status: 503 });
-      done = true;
-      return Response.json({ analysis });
-    }
-    if (url.includes("/ranked_results/"))
-      return Response.json({
-        items: [{ id, filename, status: done ? "completed" : "failed" }],
-        ranked_candidates: done
-          ? [{ rank: 1, original_filename: filename, resume_id: id, analysis }]
-          : [],
-        summary_stats: {},
-        total_candidates: done ? 1 : 0,
-        total_files: 1,
-        status: done ? "completed" : "failed",
-      });
-    if (url.endsWith("/stats"))
-      return Response.json({
-        total_resumes: 3,
-        analyzed_resumes: 1,
-        analysis_rate: 33,
-      });
-    return Response.json({});
+    assert.equal(url, "/api/v1/analyze");
+    assert.equal(options.method, "POST");
+    calls.push(options.body.name);
+    if (page === "batch" && calls.length === 2)
+      return Response.json({ detail: "Try again" }, { status: 502 });
+    return Response.json({
+      ...analysis,
+      overall_score: calls.length > 1 ? 85 : 72,
+    });
   };
   const find = (selector) => document.querySelector(selector);
   const button = (text) =>
@@ -129,97 +81,91 @@ if (!page) {
     );
   const has = (text) => document.body.textContent.includes(text);
   async function until(predicate) {
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 350; i++) {
       if (predicate()) return;
       await delay(20);
     }
     assert.fail(document.body.textContent);
   }
+  function select(files) {
+    const input = find("input[type=file]");
+    Object.defineProperty(input, "files", { configurable: true, value: files });
+    input.dispatchEvent(new window.Event("change", { bubbles: true }));
+  }
+  const downloads = {};
+  window.HTMLAnchorElement.prototype.click = function () {
+    downloads[this.download.split(".").pop()] = this.href;
+  };
   const script = find("script[type=module]").getAttribute("src");
   await import(new URL("." + script, file));
-  if (page === "login") {
-    await until(() => button("Sign in"));
-    assert.ok(find("input[type=password]"));
-    find('[aria-label="Show password"]').click();
-    await until(() => find("#password").type === "text");
-    find("input[type=email]").value = "user@example.test";
-    find("#password").value = "test-password";
-    button("Sign in").click();
-    await until(() => has("Sign-in failed"));
-    assert.equal(sessionStorage.getItem("recruit-token"), null);
-  }
+  await until(() => has("SmartRecruit"));
   if (page === "index") {
-    await until(() => has("33%"));
-    assert.ok(has("Total résumés3"));
-  }
-  if (page === "results") {
-    await until(() => button("Analyze"));
-    assert.ok(has(filename));
-    button("Analyze").click();
-    await until(() => button("View details"));
-    const dialog = find("dialog");
-    dialog.showModal ??= () => {
-      dialog.open = true;
-    };
-    dialog.close ??= () => {
-      dialog.open = false;
-    };
-    button("View details").click();
-    await until(() => dialog.open && has("<b>Good</b>"));
-    find('[aria-label="Close"]').click();
-    button("Unfinished").click();
-    await until(() => !has(filename));
-    button("All").click();
-    await until(() => has(filename));
-    globalThis.confirm = () => true;
-    find('[aria-label^="Delete"]').click();
-    await until(() => deleted && !has(filename));
+    assert.ok(has("Total résumés0"));
+    assert.ok(!find("input[type=password]"));
   }
   if (page === "upload" || page === "batch") {
-    await until(() => find("input[type=file]"));
-    const input = find("input[type=file]");
-    function select(name) {
-      Object.defineProperty(input, "files", {
-        configurable: true,
-        value: [new window.File(["test"], name)],
-      });
-      input.dispatchEvent(new window.Event("change", { bubbles: true }));
-    }
-    select("invalid.doc");
+    select([new File(["test"], "bad.doc")]);
     await until(() => find("[role=alert]"));
-    assert.ok(!calls.some((c) => c.includes("/upload?")));
-    select(filename);
-    const label = page === "batch" ? "Upload and analyze" : "Upload résumé";
+    assert.equal(calls.length, 0);
+    const files = [new File(["test"], "=Test.pdf")];
+    if (page === "batch") files.push(new File(["test"], "second.docx"));
+    select(files);
+    const label = page === "batch" ? "Analyze batch" : "Analyze résumé";
     await until(() => button(label));
     button(label).click();
-    if (page === "upload") {
-      await until(() => button("Analyze résumé"));
-      button("Analyze résumé").click();
-    } else {
-      await until(() => button("Resume unfinished items"));
+    if (page === "batch") {
+      await until(() => button("Retry unfinished files"));
       assert.ok(has("Try again"));
-      assert.equal(location.search, "?id=" + id);
-      button("Resume unfinished items").click();
-      await until(() => button("Export CSV"));
-      let downloaded;
-      window.HTMLAnchorElement.prototype.click = function () {
-        downloaded = this.download;
-      };
-      button("Export CSV").click();
-      await until(() => downloaded === "batch-" + id + ".csv");
-      assert.ok(calls.includes("/api/v1/batch/" + id + "/download_csv"));
+      button("Retry unfinished files").click();
+      await until(() => has("2 reports"));
+      assert.deepEqual(calls, ["=Test.pdf", "second.docx", "second.docx"]);
+      assert.ok(has("#1 · second.docx"));
+    } else {
+      await until(() => has("<b>Good</b>"));
+      assert.equal(find("b"), null);
     }
-    await until(() => has("72/100"));
-    assert.equal(
-      calls.filter((c) => c.includes("/storage/v1/object/")).length,
-      1,
-    );
-    assert.ok(calls.includes("/api/v1/resumes/" + id + "/confirm"));
-    assert.ok(calls.includes("/api/v1/analyze/" + id));
-    assert.ok(has("<b>Good</b>"));
+    for (const format of ["CSV", "JSON", "PDF"]) {
+      const name = format === "PDF" ? "Download PDF" : "Export " + format;
+      await until(() => button(name));
+      button(name).click();
+      await until(() => downloads[format.toLowerCase()]);
+    }
+    const { resolveObjectURL } = await import("node:buffer");
+    const blob = (ext) => resolveObjectURL(downloads[ext]);
+    assert.ok((await blob("csv").text()).includes("'=Test.pdf"));
+    const archive = JSON.parse(await blob("json").text());
+    assert.equal(archive.reports.length, files.length);
+    assert.equal(archive.reports[0].rank, 1);
+    const buffer = Buffer.from(await blob("pdf").arrayBuffer());
+    assert.equal(buffer.subarray(0, 5).toString(), "%PDF-");
+    if (process.env.REVIEW_PDF)
+      fs.writeFileSync(new URL(page + ".pdf", process.env.REVIEW_PDF), buffer);
+    assert.equal(JSON.parse(sessionStorage.getItem(key)).length, files.length);
   }
-  assert.equal(document.querySelectorAll("b").length, 0);
+  if (page === "results") {
+    assert.ok(has("Saved.pdf"));
+    const archive = (rows) =>
+      new File(
+        [JSON.stringify({ format: "smartrecruit-v1", reports: rows })],
+        "report.json",
+      );
+    select([archive([{ ...saved, overall_score: 200 }])]);
+    await until(() => has("Invalid report"));
+    assert.equal(JSON.parse(sessionStorage.getItem(key)).length, 1);
+    select([archive([saved])]);
+    await until(() => has("2 reports"));
+    assert.ok(has("Imported"));
+    const rows = JSON.parse(sessionStorage.getItem(key));
+    assert.notEqual(rows[0].id, rows[1].id);
+    find('[aria-label^="Remove"]').click();
+    await until(() => JSON.parse(sessionStorage.getItem(key)).length === 1);
+  }
+  if (page !== "index") {
+    await until(() => button("Clear session"));
+    button("Clear session").click();
+    await until(() => sessionStorage.getItem(key) === null && !has("72/100"));
+  }
+  if (page === "index" || page === "results") assert.equal(calls.length, 0);
   window.close();
-  // The query cache schedules garbage collection after five minutes.
   process.exit(0);
 }
