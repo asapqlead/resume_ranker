@@ -17,3 +17,4 @@ node_modules/
 supabase/.temp/
 /.legacy-public/
 /public/
+/frontend/dist/

@@ -39,6 +39,7 @@ async def analyze_resume(text: str) -> Assessment:
         "systemInstruction": {"parts": [{"text": PROMPT}]},
         "contents": [{"role": "user", "parts": [{"text": text}]}],
         "generationConfig": {
+            "maxOutputTokens": config.MAX_OUTPUT_TOKENS,
             "responseMimeType": "application/json",
             "responseSchema": SCHEMA,
         },
@@ -50,6 +51,8 @@ async def analyze_resume(text: str) -> Assessment:
                 headers={"x-goog-api-key": config.AI_KEY},
                 json=payload,
             )
+            if response.status_code == 429:
+                raise HTTPException(429, "Gemini usage limit reached. Try again later.")
             response.raise_for_status()
             parts = response.json()["candidates"][0]["content"]["parts"]
             result = Assessment.model_validate_json(

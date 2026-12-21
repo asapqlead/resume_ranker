@@ -27,6 +27,8 @@ export const reportSchema = analysisSchema.extend({
 });
 export type RecordData = z.infer<typeof reportSchema>;
 
+export class RateLimitError extends Error {}
+
 export async function analyze(file: File) {
   const type = file.name.toLowerCase().endsWith(".pdf")
     ? "application/pdf"
@@ -36,6 +38,14 @@ export async function analyze(file: File) {
     headers: { "Content-Type": type },
     body: file,
   });
+  if (response.status === 429) {
+    const minutes = Math.ceil(Number(response.headers.get("Retry-After")) / 60);
+    const wait =
+      Number.isFinite(minutes) && minutes > 0
+        ? `Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`
+        : "Try again later.";
+    throw new RateLimitError("Analysis limit reached. " + wait);
+  }
   if (!response.ok) {
     const info = await response.json().catch(() => null);
     throw Error(

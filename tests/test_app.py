@@ -8,6 +8,7 @@ import pytest
 from docx import Document
 from fastapi import HTTPException
 
+from app.api import routes_analysis
 from app.api.routes_analysis import TYPES, attempts, limit
 from app.core import config
 from app.services.resume_parser import extract_skills
@@ -38,7 +39,10 @@ def service(monkeypatch):
         assert req.url.host == "generativelanguage.googleapis.com"
         assert req.headers["x-goog-api-key"] == "synthetic-key"
         assert b"test@example.com" not in req.content
+        assert json.loads(req.content)["generationConfig"]["maxOutputTokens"] == 2048
         calls.append(req)
+        if config.AI_KEY == "synthetic-key" and b"quota-test" in req.content:
+            return httpx.Response(429)
         output = {
             "category_scores": dict.fromkeys(CATEGORIES, 80),
             "feedback": "Good",
@@ -118,11 +122,75 @@ def test_rejections(service, monkeypatch):
     assert not calls
 
 
-def test_limit(service):
-    for _ in range(60):
-        limit("test-client")
+def test_client_windows(service, monkeypatch):
+    call, calls = service
+    monkeypatch.setattr(config, "ON_VERCEL", False)
+    now = 1000
+    monkeypatch.setattr(routes_analysis, "monotonic", lambda: now)
+    for _ in range(25):
+        limit("127.0.0.1")
+    result = call(body=document(), **{"x-vercel-forwarded-for": "192.0.2.2"})
+    assert result.status_code == 429
+    assert result.headers["retry-after"] == "600"
+    assert not calls
+    monkeypatch.setattr(config, "ON_VERCEL", True)
+    assert (
+        call(body=document(), **{"x-vercel-forwarded-for": "192.0.2.2"}).status_code
+        == 200
+    )
+    now += 600
+    for _ in range(5):
+        limit("127.0.0.1")
     with pytest.raises(HTTPException) as error:
-        limit("test-client")
+        limit("127.0.0.1")
+    assert error.value.headers["Retry-After"] == "3000"
+    now += 3000
+    limit("127.0.0.1")
+
+
+def test_global_limit(service, monkeypatch):
+    now = 0
+    monkeypatch.setattr(routes_analysis, "monotonic", lambda: now)
+    for client in range(100):
+        limit(str(client))
+    with pytest.raises(HTTPException) as error:
+        limit("another")
     assert error.value.status_code == 429
-    limit("different-client")
-    attempts.clear()
+    assert error.value.headers["Retry-After"] == "3600"
+    now = 3600
+    limit("another")
+    assert len(attempts) == 1
+
+
+def test_file_limits(service, monkeypatch):
+    call, calls = service
+    doc = Document()
+    doc.add_paragraph("x" * 15001)
+    output = io.BytesIO()
+    doc.save(output)
+    assert call(body=output.getvalue()).status_code == 422
+
+    class Page:
+        def extract_text(self):
+            return "Python"
+
+    pages = [Page()] * 11
+    monkeypatch.setattr(
+        "app.services.resume_parser.PdfReader",
+        lambda _: type("Reader", (), {"is_encrypted": False, "pages": pages}),
+    )
+    pdf = b"%PDF-synthetic"
+    assert call(body=pdf, media="application/pdf").status_code == 422
+    assert not calls
+    pages.pop()
+    assert call(body=pdf, media="application/pdf").status_code == 200
+
+
+def test_gemini_quota(service):
+    call, calls = service
+    doc = Document()
+    doc.add_paragraph("quota-test")
+    output = io.BytesIO()
+    doc.save(output)
+    assert call(body=output.getvalue()).status_code == 429
+    assert len(calls) == 1

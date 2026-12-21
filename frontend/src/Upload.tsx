@@ -1,7 +1,7 @@
 import { useRef, useState, useEffect } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { CloudUpload, FileText, X } from "lucide-react";
-import { analyze } from "@/lib/api";
+import { analyze, RateLimitError } from "@/lib/api";
 import { useReports, add, capacity } from "@/lib/session";
 import { Reports } from "@/components/Reports";
 import { Button } from "@/components/ui/button";
@@ -52,6 +52,9 @@ function FilePicker({
         <span className="muted">
           PDF or DOCX · 4 MiB per file{batch ? " · Up to 20 files" : ""}
         </span>
+        <span className="muted">
+          Up to 10 PDF pages and 15,000 characters per document
+        </span>
       </button>
     </>
   );
@@ -94,6 +97,13 @@ export function Upload({ batch }: { batch: boolean }) {
             setId(group);
           }
         } catch (error) {
+          if (error instanceof RateLimitError) {
+            failed.push(
+              { file, error: error.message },
+              ...files.slice(i + 1).map(({ file }) => ({ file })),
+            );
+            break;
+          }
           failed.push({
             file,
             error: error instanceof Error ? error.message : "Analysis failed.",

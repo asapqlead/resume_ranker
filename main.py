@@ -2,7 +2,6 @@ import os
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import routes_analysis
@@ -26,14 +25,9 @@ def health():
 
 app.include_router(routes_analysis.router, prefix="/api/v1")
 
-public = Path(__file__).parent / "public"
+public = Path(__file__).parent / "frontend" / "dist"
 if not os.getenv("VERCEL") and public.is_dir():
     app.mount("/", StaticFiles(directory=public, html=True), name="public")
-elif os.getenv("VERCEL"):
-
-    @app.get("/", include_in_schema=False)
-    def home():
-        return RedirectResponse("/index.html")
 
 
 if __name__ == "__main__":

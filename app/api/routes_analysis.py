@@ -1,5 +1,7 @@
 from collections import deque
 from datetime import UTC, datetime
+from ipaddress import ip_address
+from math import ceil
 from time import monotonic
 
 from fastapi import APIRouter, HTTPException, Request
@@ -19,12 +21,36 @@ TYPES = {
 attempts: deque[tuple[float, str]] = deque()
 
 
+def client_address(request: Request) -> str:
+    if config.ON_VERCEL:
+        # Use the platform-provided client address only behind Vercel.
+        try:
+            return str(ip_address(request.headers.get("x-vercel-forwarded-for", "")))
+        except ValueError:
+            pass
+    return request.client.host if request.client else "unknown"
+
+
 def limit(client: str):
     now = monotonic()
     while attempts and attempts[0][0] <= now - 3600:
         attempts.popleft()
-    if len(attempts) >= 300 or sum(ip == client for _, ip in attempts) >= 60:
-        raise HTTPException(429, "Hourly analysis limit reached. Try again later.")
+
+    # The hourly total bounds the size of both the queue and this scan.
+    personal = [when for when, ip in attempts if ip == client]
+    available = now
+    if len(attempts) >= 100:
+        available = max(available, attempts[0][0] + 3600)
+    if len(personal) >= 30:
+        available = max(available, personal[-30] + 3600)
+    if len(personal) >= 25:
+        available = max(available, personal[-25] + 600)
+    if available > now:
+        raise HTTPException(
+            429,
+            "Analysis limit reached.",
+            headers={"Retry-After": str(ceil(available - now))},
+        )
     attempts.append((now, client))
 
 
@@ -37,7 +63,7 @@ async def analyze(request: Request):
         raise HTTPException(403, "Cross-site uploads are disabled.")
     if not config.AI_KEY:
         raise HTTPException(503, "Gemini is not configured.")
-    limit(request.client.host if request.client else "unknown")
+    limit(client_address(request))
     # Raw request bodies avoid multipart file spooling to temporary disk.
     content = bytearray()
     async for chunk in request.stream():

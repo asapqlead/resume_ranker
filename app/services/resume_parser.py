@@ -7,6 +7,8 @@ from docx import Document
 from fastapi import HTTPException
 from pypdf import PdfReader
 
+from app.core.config import MAX_PDF_PAGES, MAX_TEXT_CHARS
+
 
 def parse_resume(content: bytes, filename: str):
     try:
@@ -15,7 +17,7 @@ def parse_resume(content: bytes, filename: str):
             if not content.startswith(b"%PDF-"):
                 raise ValueError
             pdf = PdfReader(stream)
-            if pdf.is_encrypted or len(pdf.pages) > 30:
+            if pdf.is_encrypted or len(pdf.pages) > MAX_PDF_PAGES:
                 raise ValueError
             text = "\n".join(page.extract_text() or "" for page in pdf.pages)
         else:
@@ -37,12 +39,13 @@ def parse_resume(content: bytes, filename: str):
                 ]
             )
         text = text.strip()
-        if not 1 <= len(text) <= 50000:
+        if not 1 <= len(text) <= MAX_TEXT_CHARS:
             raise ValueError
     except Exception as exc:
         raise HTTPException(
             422,
-            "Use a readable PDF or DOCX with up to 50,000 characters and at most 30 PDF pages.",
+            f"Use a readable PDF or DOCX with up to {MAX_TEXT_CHARS:,} characters "
+            f"and at most {MAX_PDF_PAGES} PDF pages.",
         ) from exc
     return {"extracted_text": text, **parse_structured_data(text)}
 
