@@ -46,7 +46,7 @@ function FilePicker({
       >
         <CloudUpload className="mb-1 size-12 rounded-xl bg-indigo-100 p-2.5 text-primary" />
         <span className="font-semibold">
-          Drop {batch ? "résumés" : "a résumé"} here or{" "}
+          Drop {batch ? "resumes" : "a resume"} here or{" "}
           <span className="text-primary">browse files</span>
         </span>
         <span className="muted">
@@ -155,7 +155,7 @@ export function Upload({ batch }: { batch: boolean }) {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1>{batch ? "Batch review" : "Upload résumé"}</h1>
+        <h1>{batch ? "Batch review" : "Upload resume"}</h1>
         {id && !work.isPending && (
           <Button variant="outline" asChild>
             <a href={batch ? "/batch.html" : "/upload.html"}>
@@ -201,7 +201,7 @@ export function Upload({ batch }: { batch: boolean }) {
           ))}
           <p className="muted">
             Only analyze documents you have permission to review. Gemini
-            receives résumé text. Reports stay in this tab and may include
+            receives resume text. Reports stay in this tab and may include
             personal information.
           </p>
           <Button
@@ -215,7 +215,7 @@ export function Upload({ batch }: { batch: boolean }) {
               ? "Retry unfinished files"
               : batch
                 ? "Analyze batch"
-                : "Analyze résumé"}
+                : "Analyze resume"}
           </Button>
         </section>
       ) : (

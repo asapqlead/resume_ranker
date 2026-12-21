@@ -91,7 +91,7 @@ function App() {
           <Overview />
         )}
         <footer className="border-t border-slate-200 pt-5 text-center text-xs leading-5 text-slate-500">
-          Scores reflect résumé quality only. Hiring decisions require human
+          Scores reflect resume quality only. Hiring decisions require human
           review.
         </footer>
       </main>

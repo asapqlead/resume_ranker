@@ -21,7 +21,7 @@ export function Results() {
         <section className="panel space-y-4 text-center">
           <h2>No reports in this tab</h2>
           <Button asChild>
-            <a href="/upload.html">Analyze a résumé</a>
+            <a href="/upload.html">Analyze a resume</a>
           </Button>
         </section>
       )}

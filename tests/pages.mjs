@@ -106,7 +106,7 @@ if (!page) {
   await import(new URL("." + script, file));
   await until(() => has("SmartRecruit"));
   if (page === "index") {
-    assert.ok(has("Total résumés0"));
+    assert.ok(has("Total resumes0"));
     assert.ok(!find("input[type=password]"));
   }
   if (page === "limited") {
@@ -135,7 +135,7 @@ if (!page) {
     const files = [new File(["test"], "=Test.pdf")];
     if (page === "batch") files.push(new File(["test"], "second.docx"));
     select(files);
-    const label = page === "batch" ? "Analyze batch" : "Analyze résumé";
+    const label = page === "batch" ? "Analyze batch" : "Analyze resume";
     await until(() => button(label));
     button(label).click();
     if (page === "batch") {
