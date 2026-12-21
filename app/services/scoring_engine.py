@@ -43,13 +43,9 @@ class ScoringEngine:
             for category in self.weights.keys()
         )
 
-        # Generate highlights
-        highlights = self._generate_highlights(parsed_data, analysis, category_scores)
-
         return {
             "overall_score": round(overall_score, 2),
             "category_scores": category_scores,
-            "highlights": highlights,
         }
 
     def _score_completeness(
@@ -223,38 +219,6 @@ class ScoringEngine:
             score = (score + ai_score) / 2
 
         return min(score, 100.0)
-
-    def _generate_highlights(
-        self,
-        parsed_data: dict[str, Any],
-        analysis: Assessment,
-        category_scores: dict[str, float],
-    ) -> dict[str, Any]:
-        """Generate highlights for the resume"""
-        highlights = {
-            "top_skills": parsed_data.get("skills", [])[:5],  # Top 5 skills
-            "experience_summary": f"{len(parsed_data.get('experience', []))} positions",
-            "education_summary": f"{len(parsed_data.get('education', []))} education entries",
-            "strengths": [],
-            "areas_for_improvement": [],
-        }
-
-        # Identify strengths and areas for improvement
-        for category, score in category_scores.items():
-            if score >= 80:
-                highlights["strengths"].append(f"Strong {category}")
-            elif score <= 40:
-                highlights["areas_for_improvement"].append(f"Improve {category}")
-
-        # Add AI feedback if available
-        if analysis and analysis.feedback:
-            highlights["ai_feedback"] = (
-                analysis.feedback[:200] + "..."
-                if len(analysis.feedback) > 200
-                else analysis.feedback
-            )
-
-        return highlights
 
 
 # Global scoring engine instance

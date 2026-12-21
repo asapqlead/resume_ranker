@@ -1,5 +1,5 @@
 import { FileCheck2, CircleAlert } from "lucide-react";
-import type { Analysis } from "@/lib/api";
+import { extremes, type Analysis } from "@/lib/api";
 export function Brand() {
   return (
     <a
@@ -33,6 +33,7 @@ export function Report({ data }: { data: Analysis }) {
         Overall score{" "}
         <strong className="text-2xl">{data.overall_score}/100</strong>
       </div>
+      <p className="muted">{extremes(data)}</p>
       <div className="space-y-3">
         {Object.entries(data.category_scores).map(([name, value]) => (
           <label className="block text-sm capitalize" key={name}>
@@ -46,13 +47,34 @@ export function Report({ data }: { data: Analysis }) {
           </label>
         ))}
       </div>
-      {data.highlights?.top_skills.length > 0 && (
-        <p className="muted">{data.highlights.top_skills.join(" · ")}</p>
+      {data.skills.length > 0 && (
+        <p className="muted">Extracted skills · {data.skills.join(" · ")}</p>
       )}
       <div>
         <h3 className="mb-2 font-semibold">Feedback</h3>
         <p className="muted whitespace-pre-line">{data.feedback}</p>
       </div>
+      {(data.experience.length > 0 || data.education.length > 0) && (
+        <details>
+          <summary className="font-semibold">Extracted excerpts</summary>
+          {[
+            { label: "Experience", lines: data.experience },
+            { label: "Education", lines: data.education },
+          ].map(
+            ({ label, lines }) =>
+              lines.length > 0 && (
+                <div key={label} className="mt-3">
+                  <h4 className="text-sm font-semibold">{label}</h4>
+                  <ul className="muted list-disc pl-5">
+                    {lines.map((line, i) => (
+                      <li key={i}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              ),
+          )}
+        </details>
+      )}
       {data.suggestions.length > 0 && (
         <div>
           <h3 className="font-semibold">Suggestions</h3>
