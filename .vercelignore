@@ -14,3 +14,4 @@ supabase/
 .legacy-public/
 frontend/node_modules/
 public/
+frontend/dist/

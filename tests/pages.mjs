@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const page = process.argv[2];
 if (!page) {
-  for (const name of ["index", "upload", "batch", "results"]) {
+  for (const name of ["index", "upload", "batch", "limited", "results"]) {
     const child = spawnSync(
       process.execPath,
       [fileURLToPath(import.meta.url), name],
@@ -19,9 +19,10 @@ if (!page) {
     "Dashboard, uploads, retries, downloads, import and session checks passed",
   );
 } else {
-  const file = new URL("../public/" + page + ".html", import.meta.url);
+  const name = page === "limited" ? "batch" : page;
+  const file = new URL("../frontend/dist/" + name + ".html", import.meta.url);
   const { window } = new JSDOM(fs.readFileSync(file, "utf8"), {
-    url: "https://example.test/" + page + ".html",
+    url: "https://example.test/" + name + ".html",
   });
   globalThis.window = globalThis.self = window;
   for (const key of [
@@ -67,6 +68,11 @@ if (!page) {
     assert.equal(url, "/api/v1/analyze");
     assert.equal(options.method, "POST");
     calls.push(options.body.name);
+    if (page === "limited" && calls.length === 2)
+      return new Response("Rate limited", {
+        status: 429,
+        headers: { "Retry-After": "600" },
+      });
     if (page === "batch" && calls.length === 2)
       return Response.json({ detail: "Try again" }, { status: 502 });
     return Response.json({
@@ -102,6 +108,25 @@ if (!page) {
   if (page === "index") {
     assert.ok(has("Total résumés0"));
     assert.ok(!find("input[type=password]"));
+  }
+  if (page === "limited") {
+    const files = Array.from(
+      { length: 20 },
+      (_, i) => new File(["sample"], "file" + i + ".pdf"),
+    );
+    select(files);
+    await until(() => button("Analyze batch"));
+    button("Analyze batch").click();
+    await until(() => button("Retry unfinished files"));
+    assert.ok(has("Try again in 10 minutes"));
+    assert.deepEqual(calls, ["file0.pdf", "file1.pdf"]);
+    button("Retry unfinished files").click();
+    await until(() => has("20 reports"));
+    assert.deepEqual(calls, [
+      "file0.pdf",
+      "file1.pdf",
+      ...files.slice(1).map((file) => file.name),
+    ]);
   }
   if (page === "upload" || page === "batch") {
     select([new File(["test"], "bad.doc")]);
