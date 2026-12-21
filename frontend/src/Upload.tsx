@@ -1,7 +1,7 @@
 import { useRef, useState, useEffect } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { CloudUpload, FileText, X } from "lucide-react";
-import { analyze, RateLimitError } from "@/lib/api";
+import { analyze, PauseBatchError } from "@/lib/api";
 import { useReports, add, capacity } from "@/lib/session";
 import { Reports } from "@/components/Reports";
 import { Button } from "@/components/ui/button";
@@ -97,7 +97,7 @@ export function Upload({ batch }: { batch: boolean }) {
             setId(group);
           }
         } catch (error) {
-          if (error instanceof RateLimitError) {
+          if (error instanceof PauseBatchError) {
             failed.push(
               { file, error: error.message },
               ...files.slice(i + 1).map(({ file }) => ({ file })),
