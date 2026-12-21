@@ -1,0 +1,16 @@
+.env*
+venv/
+.venv/
+.testdeps/
+__pycache__/
+**/__pycache__/
+data/
+model/
+tests/
+supabase/
+.vscode/
+*.md
+.DS_Store
+.legacy-public/
+frontend/node_modules/
+public/

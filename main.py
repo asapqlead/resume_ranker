@@ -1,82 +1,69 @@
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
-from app.api import routes_upload, routes_analysis, routes_resume, routes_batch
-from app.core.config import settings
-from app.storage.file_manager import ensure_directories
-import uvicorn
-import logging
 import os
+from pathlib import Path
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
-app = FastAPI(
-    title="SmartRecruit API",
-    description="AI-powered resume screening platform",
-    version="1.0.0"
-)
+from app.api import routes_analysis, routes_batch, routes_resume, routes_upload
+from app.core import config
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # change in production
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# Serve static files for CSS, JS, and other assets
-STATIC_DIR = "frontend" 
-app.mount("/css", StaticFiles(directory=f"{STATIC_DIR}/css"), name="css")
-app.mount("/js", StaticFiles(directory=f"{STATIC_DIR}/js"), name="js")
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-
-# Serve HTML files
-@app.get("/", response_class=HTMLResponse)
-async def serve_index():
-    return FileResponse(f"{STATIC_DIR}/index.html")
-
-@app.get("/index.html")
-async def redirect_index():
-    return RedirectResponse(url="/")
-
-@app.get("/upload.html", response_class=HTMLResponse)
-async def serve_upload():
-    return FileResponse(f"{STATIC_DIR}/upload.html")
-
-@app.get("/upload.html", response_class=HTMLResponse)
-async def get_upload():
-    return FileResponse(f"{STATIC_DIR}/upload.html")
+app = FastAPI(title="SmartRecruit", version="2.0.0")
 
 
-@app.get("/results.html", response_class=HTMLResponse)
-async def serve_results():
-    return FileResponse(f"{STATIC_DIR}/results.html")
+@app.middleware("http")
+async def no_cache(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
 
-@app.get("/batch.html", response_class=HTMLResponse)
-async def serve_batch():
-    return FileResponse(f"{STATIC_DIR}/batch.html")
 
-# Include API routes
-app.include_router(routes_upload.router, prefix="/api/v1", tags=["upload"])
-app.include_router(routes_analysis.router, prefix="/api/v1", tags=["analysis"])
-app.include_router(routes_resume.router, prefix="/api/v1", tags=["resume"])
-app.include_router(routes_batch.router, prefix="/api/v1", tags=["batch"])
+@app.exception_handler(httpx.HTTPError)
+async def upstream_error(request, exc):
+    return JSONResponse(
+        {"detail": "Storage or account service unavailable."}, status_code=503
+    )
 
-@app.on_event("startup")
-async def startup_event():
-    try:
-        ensure_directories()
-        logger.info("SmartRecruit API started successfully")
-        logger.info(f"Server running on http://localhost:8000")
-    except Exception as e:
-        logger.error(f"Failed to start SmartRecruit API: {e}")
-        raise e
 
 @app.get("/health")
-async def health_check():
-    return {"status": "healthy", "service": "SmartRecruit API"}
+def health():
+    return {
+        "status": "ok",
+        "supabase_configured": config.configured(),
+        "ai_configured": bool(config.AI_KEY),
+    }
+
+
+@app.get("/api/v1/config")
+def public_config():
+    if not config.configured():
+        raise HTTPException(
+            503, "Set Supabase environment variables before signing in."
+        )
+    return {"url": config.URL, "key": config.PUBLIC_KEY}
+
+
+for module in (routes_upload, routes_analysis, routes_resume, routes_batch):
+    app.include_router(module.router, prefix="/api/v1")
+
+# Vercel serves public at the CDN. The local server mirrors those paths.
+if not os.getenv("VERCEL"):
+    app.mount(
+        "/",
+        StaticFiles(directory=Path(__file__).parent / "public", html=True),
+        name="public",
+    )
+
+else:
+
+    @app.get("/", include_in_schema=False)
+    def home():
+        return RedirectResponse("/index.html")
+
 
 if __name__ == "__main__":
-    uvicorn.run("main:app", host="localhost", port=8000, reload=True)
+    import uvicorn
+
+    uvicorn.run("main:app", host="127.0.0.1", port=8000)
