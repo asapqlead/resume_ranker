@@ -7,7 +7,14 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const page = process.argv[2];
 if (!page) {
-  for (const name of ["index", "upload", "batch", "limited", "results"]) {
+  for (const name of [
+    "index",
+    "upload",
+    "batch",
+    "limited",
+    "outage",
+    "results",
+  ]) {
     const child = spawnSync(
       process.execPath,
       [fileURLToPath(import.meta.url), name],
@@ -19,7 +26,7 @@ if (!page) {
     "Dashboard, uploads, retries, downloads, import and session checks passed",
   );
 } else {
-  const name = page === "limited" ? "batch" : page;
+  const name = page === "limited" || page === "outage" ? "batch" : page;
   const file = new URL("../frontend/dist/" + name + ".html", import.meta.url);
   const { window } = new JSDOM(fs.readFileSync(file, "utf8"), {
     url: "https://example.test/" + name + ".html",
@@ -68,6 +75,11 @@ if (!page) {
     assert.equal(url, "/api/v1/analyze");
     assert.equal(options.method, "POST");
     calls.push(options.body.name);
+    if (page === "outage" && calls.length === 2)
+      return Response.json(
+        { detail: "Gemini is temporarily unavailable." },
+        { status: 503 },
+      );
     if (page === "limited" && calls.length === 2)
       return new Response("Rate limited", {
         status: 429,
@@ -109,7 +121,7 @@ if (!page) {
     assert.ok(has("Total resumes0"));
     assert.ok(!find("input[type=password]"));
   }
-  if (page === "limited") {
+  if (page === "limited" || page === "outage") {
     const files = Array.from(
       { length: 20 },
       (_, i) => new File(["sample"], "file" + i + ".pdf"),
@@ -118,7 +130,13 @@ if (!page) {
     await until(() => button("Analyze batch"));
     button("Analyze batch").click();
     await until(() => button("Retry unfinished files"));
-    assert.ok(has("Try again in 10 minutes"));
+    assert.ok(
+      has(
+        page === "limited"
+          ? "Try again in 10 minutes"
+          : "Gemini is temporarily unavailable.",
+      ),
+    );
     assert.deepEqual(calls, ["file0.pdf", "file1.pdf"]);
     button("Retry unfinished files").click();
     await until(() => has("20 reports"));
@@ -145,6 +163,28 @@ if (!page) {
       await until(() => has("2 reports"));
       assert.deepEqual(calls, ["=Test.pdf", "second.docx", "second.docx"]);
       assert.ok(has("#1 · second.docx"));
+      const sort = find('[aria-label="Sort reports"]');
+      sort.value = "name";
+      sort.dispatchEvent(new window.Event("change", { bubbles: true }));
+      await until(() => find("article h3").textContent.includes("Test.pdf"));
+      const search = find("input[type=search]");
+      function filter(value) {
+        const setter = Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          "value",
+        ).set;
+        setter.call(search, value);
+        search.dispatchEvent(new window.Event("input", { bubbles: true }));
+      }
+      filter("SECOND");
+      await until(() => has("Showing 1 of 2 reports."));
+      assert.ok(find("article h3").textContent.includes("second.docx"));
+      filter("sql");
+      await until(() => has("Showing 2 of 2 reports."));
+      filter("missing");
+      await until(() => has("No matching reports."));
+      button("Clear search").click();
+      await until(() => document.querySelectorAll("article").length === 2);
     } else {
       await until(() => has("<b>Good</b>"));
       assert.equal(find("b"), null);

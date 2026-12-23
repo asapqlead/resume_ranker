@@ -41,6 +41,16 @@ def service(monkeypatch):
         assert b"test@example.com" not in req.content
         assert json.loads(req.content)["generationConfig"]["maxOutputTokens"] == 2048
         calls.append(req)
+        if b"temporarily-busy" in req.content and len(calls) == 1:
+            return httpx.Response(503)
+        if b"persistent-outage" in req.content:
+            return httpx.Response(503)
+        if b"access-denied" in req.content:
+            return httpx.Response(403, text="private upstream detail")
+        if b"partial-output" in req.content:
+            return httpx.Response(
+                200, json={"candidates": [{"finishReason": "MAX_TOKENS"}]}
+            )
         if config.AI_KEY == "synthetic-key" and b"quota-test" in req.content:
             return httpx.Response(429)
         output = {
@@ -194,3 +204,26 @@ def test_gemini_quota(service):
     doc.save(output)
     assert call(body=output.getvalue()).status_code == 429
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "scenario, expected, count, message",
+    [
+        ("temporarily-busy", 200, 2, "overall_score"),
+        ("persistent-outage", 503, 2, "temporarily unavailable"),
+        ("access-denied", 503, 1, "model access"),
+        ("partial-output", 502, 1, "output limit"),
+    ],
+)
+def test_provider_failures(service, scenario, expected, count, message, caplog):
+    call, calls = service
+    doc = Document()
+    doc.add_paragraph(scenario)
+    output = io.BytesIO()
+    doc.save(output)
+    response = call(body=output.getvalue())
+    assert response.status_code == expected
+    assert message in response.text
+    assert len(calls) == count
+    for sensitive in ("private upstream detail", "synthetic-key", scenario):
+        assert sensitive not in response.text + caplog.text
