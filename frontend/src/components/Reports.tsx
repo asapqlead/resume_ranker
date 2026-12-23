@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { FileUp, Trash2 } from "lucide-react";
+import { FileUp, Trash2, Search, Download, ChevronDown } from "lucide-react";
 import type { RecordData } from "@/lib/api";
 import { download } from "@/lib/download";
 import { restore, remove, rank } from "@/lib/session";
@@ -29,7 +29,7 @@ export function Import() {
         onClick={() => input.current?.click()}
       >
         <FileUp />
-        Import JSON
+        {load.isPending ? "Importing…" : "Import JSON"}
       </Button>
       <Problem error={load.error} />
       {load.data && (
@@ -56,6 +56,7 @@ function Downloads({ items }: { items: RecordData[] }) {
             disabled={exportFile.isPending}
             onClick={() => exportFile.mutate(format)}
           >
+            {format === "PDF" && <Download />}
             {exportFile.isPending && exportFile.variables === format
               ? "Preparing…"
               : format === "PDF"
@@ -80,7 +81,24 @@ export function Reports({
   manage?: boolean;
 }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState("score");
   const rows = rank(items);
+  const term = query.trim().toLowerCase();
+  const visible = rows
+    .map((row, i) => ({ row, i }))
+    .filter(
+      ({ row }) =>
+        row.filename.toLowerCase().includes(term) ||
+        row.skills.some((skill) => skill.toLowerCase().includes(term)),
+    );
+  if (sort === "date")
+    visible.sort(
+      (a, b) =>
+        Date.parse(b.row.analysis_date) - Date.parse(a.row.analysis_date),
+    );
+  if (sort === "name")
+    visible.sort((a, b) => a.row.filename.localeCompare(b.row.filename));
   if (!rows.length) return null;
   const many = rows.length > 1;
   const mid = Math.floor(rows.length / 2);
@@ -104,17 +122,63 @@ export function Reports({
               2
             ).toFixed(1)}
           </p>
+          <div className="flex flex-wrap gap-3">
+            <label className="relative min-w-0 flex-[1_1_16rem]">
+              <Search
+                className="absolute top-1/2 left-4 -translate-y-1/2 text-stone-500"
+                size={18}
+              />
+              <input
+                className="field pl-11"
+                type="search"
+                aria-label="Search by filename or skill"
+                placeholder="Search by filename or skill"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </label>
+            <select
+              className="field w-auto max-sm:w-full"
+              aria-label="Sort reports"
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+            >
+              <option value="score">Highest score</option>
+              <option value="date">Newest first</option>
+              <option value="name">Filename A–Z</option>
+            </select>
+          </div>
+          {term && (
+            <div
+              role="status"
+              className="muted flex flex-wrap items-center justify-between gap-2"
+            >
+              <p>
+                {visible.length
+                  ? "Showing " +
+                    visible.length +
+                    " of " +
+                    rows.length +
+                    " reports."
+                  : "No matching reports."}{" "}
+                Exports above include all {rows.length} reports.
+              </p>
+              <Button variant="ghost" onClick={() => setQuery("")}>
+                Clear search
+              </Button>
+            </div>
+          )}
         </>
       )}
-      {rows.map((row, i) => {
+      {(many ? visible : [{ row: rows[0], i: 0 }]).map(({ row, i }) => {
         const expanded = !many || open === row.id;
         return (
           <article
             key={row.id}
-            className={many ? "border-t border-slate-200 pt-4" : ""}
+            className={many ? "border-t border-stone-200 pt-4" : ""}
           >
-            <div className="flex items-center gap-2">
-              <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-0 flex-1 max-sm:basis-full">
                 <h3 className="font-semibold">
                   {many && "#" + (i + 1) + " · "}
                   {row.filename}
@@ -137,9 +201,17 @@ export function Reports({
                   variant="outline"
                   size="sm"
                   aria-expanded={expanded}
+                  aria-label={
+                    (expanded ? "Hide " : "View ") +
+                    row.filename +
+                    " scored " +
+                    row.overall_score +
+                    " out of 100"
+                  }
                   onClick={() => setOpen(expanded ? null : row.id)}
                 >
-                  {row.overall_score}/100 · {expanded ? "Hide" : "View"}
+                  {row.overall_score}/100 · {expanded ? "Hide" : "View"}{" "}
+                  <ChevronDown className={expanded ? "rotate-180" : ""} />
                 </Button>
               )}
               {manage && (

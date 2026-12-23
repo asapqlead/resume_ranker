@@ -163,6 +163,28 @@ if (!page) {
       await until(() => has("2 reports"));
       assert.deepEqual(calls, ["=Test.pdf", "second.docx", "second.docx"]);
       assert.ok(has("#1 · second.docx"));
+      const sort = find('[aria-label="Sort reports"]');
+      sort.value = "name";
+      sort.dispatchEvent(new window.Event("change", { bubbles: true }));
+      await until(() => find("article h3").textContent.includes("Test.pdf"));
+      const search = find("input[type=search]");
+      function filter(value) {
+        const setter = Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          "value",
+        ).set;
+        setter.call(search, value);
+        search.dispatchEvent(new window.Event("input", { bubbles: true }));
+      }
+      filter("SECOND");
+      await until(() => has("Showing 1 of 2 reports."));
+      assert.ok(find("article h3").textContent.includes("second.docx"));
+      filter("sql");
+      await until(() => has("Showing 2 of 2 reports."));
+      filter("missing");
+      await until(() => has("No matching reports."));
+      button("Clear search").click();
+      await until(() => document.querySelectorAll("article").length === 2);
     } else {
       await until(() => has("<b>Good</b>"));
       assert.equal(find("b"), null);

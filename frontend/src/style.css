@@ -9,26 +9,26 @@
 }
 @theme {
   --font-sans: Inter, system-ui, sans-serif;
-  --color-primary: #5145df;
+  --color-primary: #c64010;
   --color-primary-foreground: #fff;
 }
 @layer base {
   body {
-    @apply bg-slate-50 text-slate-900 antialiased;
+    @apply bg-[#faf9f7] text-[#211f1e] antialiased;
   }
   button:not(:disabled),
   summary {
     cursor: pointer;
   }
   :focus-visible {
-    outline: 3px solid #958afa;
+    outline: 3px solid #ed702e;
     outline-offset: 3px;
   }
   h1 {
     @apply text-3xl font-bold tracking-tight;
   }
   h2 {
-    @apply text-xl font-semibold tracking-tight;
+    @apply text-[22px] font-semibold tracking-[-.035em];
   }
   p,
   li,
@@ -43,23 +43,126 @@
 }
 @layer components {
   .panel {
-    @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-7;
+    @apply rounded-2xl border border-stone-200 bg-white p-5 shadow-[0_2px_5px_#32200a05] lg:p-6;
   }
   .muted {
-    @apply text-sm leading-6 text-slate-600;
+    @apply text-sm leading-6 text-stone-600;
   }
   .field {
-    @apply w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-base shadow-xs placeholder:text-slate-400 focus:border-primary focus:outline-2 focus:outline-offset-0 focus:outline-indigo-100;
+    @apply w-full rounded-lg border border-stone-300 bg-white px-4 py-3 text-base shadow-xs placeholder:text-stone-400 focus:border-primary focus:outline-2 focus:outline-offset-0 focus:outline-orange-100;
   }
 }
-.sky {
-  background: linear-gradient(
-    170deg,
-    #191945 2%,
-    #393494 32%,
-    #8877e9 58%,
-    #ffbca7 80%
-  );
+.shell {
+  width: min(1140px, 91%);
+  margin-inline: auto;
+}
+.nav-link {
+  @apply relative inline-flex min-h-14 items-center justify-center gap-2 text-sm font-medium text-stone-600 transition-colors hover:text-primary aria-[current=page]:text-primary lg:min-h-20;
+}
+.nav-link[aria-current]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  border-radius: 3px;
+  background: #f05b26;
+}
+.hero {
+  background: #fff1df;
+  box-shadow: inset 0 0 0 1px #993e100a;
+}
+.hero-copy {
+  padding: clamp(36px, 4vw, 54px);
+}
+.scenery {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 71%;
+  height: 100%;
+  z-index: -1;
+  mask-image: linear-gradient(to right, transparent, #0002 14%, black 47%);
+}
+[data-slot="button"]:active {
+  transform: scale(0.98);
+}
+@media (max-width: 1100px) {
+  .scenery {
+    width: 64%;
+    mask-image: linear-gradient(to right, transparent, black 52%);
+  }
+  .hero-copy p {
+    max-width: 44%;
+  }
+}
+@media (max-width: 910px) {
+  .scenery {
+    width: 58%;
+    mask-image: linear-gradient(to right, transparent, black 45%);
+  }
+  .hero-copy p {
+    max-width: 52%;
+  }
+}
+@media (max-width: 800px) {
+  .hero-copy {
+    padding: 28px 24px clamp(150px, 32vw, 225px);
+  }
+  .hero-copy p {
+    max-width: 430px;
+  }
+  .scenery {
+    width: 100%;
+    height: 46%;
+    mask-image: linear-gradient(transparent, black 28%);
+  }
+}
+@media (max-width: 639px) {
+  .nav-link {
+    @apply flex-col gap-1 text-xs min-h-16;
+  }
+  .hero-copy [data-slot="button"] {
+    flex: auto;
+    padding-inline: 10px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  .hero-copy {
+    padding-inline: 20px;
+  }
+  .scenery {
+    height: 40%;
+  }
+  h2 {
+    font-size: 19px;
+  }
+}
+@media (max-width: 374px) {
+  header .shell > a:first-child {
+    font-size: 18px;
+    gap: 6px;
+  }
+  header img {
+    width: 27px;
+  }
+  section h2 {
+    font-size: 17px;
+  }
+  .hero-copy [data-slot="button"] {
+    width: 100%;
+  }
+  .scenery {
+    height: 32%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+  [data-slot="button"]:active {
+    transform: none;
+  }
 }
 dialog::backdrop {
   background: #0d123760;
@@ -68,11 +171,11 @@ dialog::backdrop {
 progress {
   border-radius: 10px;
   overflow: hidden;
-  background: #ecebfd;
+  background: #eeeae6;
   accent-color: var(--color-primary);
 }
 progress::-webkit-progress-bar {
-  background: #ecebfd;
+  background: #eeeae6;
 }
 progress::-webkit-progress-value {
   background: var(--color-primary);

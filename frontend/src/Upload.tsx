@@ -1,6 +1,16 @@
 import { useRef, useState, useEffect } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { CloudUpload, FileText, X } from "lucide-react";
+import {
+  CloudUpload,
+  FileText,
+  X,
+  ShieldCheck,
+  Sparkles,
+  LoaderCircle,
+  CheckCircle2,
+  Layers,
+  Upload as UploadIcon,
+} from "lucide-react";
 import { analyze, PauseBatchError } from "@/lib/api";
 import { useReports, add, capacity } from "@/lib/session";
 import { Reports } from "@/components/Reports";
@@ -31,7 +41,7 @@ function FilePicker({
       <button
         type="button"
         data-drag={drag}
-        className="flex w-full flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-indigo-200 bg-indigo-50/40 px-5 py-12 hover:border-primary data-[drag=true]:bg-indigo-100"
+        className="flex w-full flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-orange-200 bg-orange-50/60 px-5 py-12 transition-colors hover:border-primary data-[drag=true]:bg-orange-100 [&>*]:pointer-events-none"
         onClick={() => input.current?.click()}
         onDragOver={(e) => {
           e.preventDefault();
@@ -44,10 +54,10 @@ function FilePicker({
           choose(Array.from(e.dataTransfer.files));
         }}
       >
-        <CloudUpload className="mb-1 size-12 rounded-xl bg-indigo-100 p-2.5 text-primary" />
-        <span className="font-semibold">
+        <CloudUpload className="mb-2 size-16 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-orange-100 text-primary" />
+        <span className="font-semibold text-balance">
           Drop {batch ? "resumes" : "a resume"} here or{" "}
-          <span className="text-primary">browse files</span>
+          <span className="text-primary whitespace-nowrap">browse files</span>
         </span>
         <span className="muted">
           PDF or DOCX · 4 MiB per file{batch ? " · Up to 20 files" : ""}
@@ -68,7 +78,7 @@ export function Upload({ batch }: { batch: boolean }) {
   const [id, setId] = useState<string | null>(existing);
   const [files, setFiles] = useState<Selection[]>([]);
   const [issue, setIssue] = useState<Error | null>(null);
-  const [progress, setProgress] = useState("");
+  const [progress, setProgress] = useState(0);
   const items = id
     ? reports.filter((r) => (batch ? r.batch_id : r.id) === id)
     : [];
@@ -78,9 +88,7 @@ export function Upload({ batch }: { batch: boolean }) {
       const group = id ?? crypto.randomUUID();
       const failed: Selection[] = [];
       for (const [i, { file }] of files.entries()) {
-        setProgress(
-          "Analyzing " + (i + 1) + " of " + files.length + " · " + file.name,
-        );
+        setProgress(i);
         try {
           const result = await analyze(file);
           add([
@@ -153,9 +161,28 @@ export function Upload({ batch }: { batch: boolean }) {
     setFiles(next);
   }
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1>{batch ? "Batch review" : "Upload resume"}</h1>
+        <div>
+          <h1>
+            {batch ? "Batch review" : id ? "Resume report" : "Upload resume"}
+          </h1>
+          {!id && (
+            <p className="muted mt-2">
+              {batch
+                ? "Compare up to 20 resumes in a single ranked list."
+                : "Get a score, a category breakdown and practical suggestions."}
+            </p>
+          )}
+        </div>
+        {!id && !work.isPending && !files.length && (
+          <Button variant="outline" asChild>
+            <a href={batch ? "/upload.html" : "/batch.html"}>
+              {batch ? <UploadIcon /> : <Layers />}
+              {batch ? "Single resume" : "Batch review"}
+            </a>
+          </Button>
+        )}
         {id && !work.isPending && (
           <Button variant="outline" asChild>
             <a href={batch ? "/batch.html" : "/upload.html"}>
@@ -167,57 +194,114 @@ export function Upload({ batch }: { batch: boolean }) {
       <Problem error={issue ?? work.error} />
       {work.isPending ? (
         <div className="panel" role="status">
-          <p className="font-semibold">{progress}</p>
+          <p className="flex items-center gap-3 font-semibold">
+            <LoaderCircle className="motion-safe:animate-spin text-primary" />
+            Analyzing {progress + 1} of {files.length}
+          </p>
+          <p className="muted my-3">{files[progress]?.file.name}</p>
+          {batch && (
+            <progress
+              className="w-full h-2"
+              aria-label="Files processed"
+              value={progress}
+              max={files.length || 1}
+            />
+          )}
           <p className="muted mt-2">
             Keep this tab open. Finished reports are added to Results as you go.
           </p>
         </div>
       ) : !id || files.length > 0 ? (
-        <section className="panel space-y-5">
-          {!id && <FilePicker batch={batch} choose={choose} />}
-          {files.map(({ file, error }, i) => (
-            <div key={i} className="flex items-center gap-3">
-              <FileText className="text-primary" />
-              <div className="min-w-0 flex-1">
-                <p>{file.name}</p>
-                {error && (
-                  <p role="alert" className="text-sm text-rose-700">
-                    {error}
-                  </p>
-                )}
-              </div>
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label={"Remove " + file.name}
-                onClick={() => {
-                  setFiles(files.filter((_, index) => i !== index));
-                  setIssue(null);
-                }}
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <section className="panel space-y-5">
+            {!id && <FilePicker batch={batch} choose={choose} />}
+            {!!files.length && (
+              <p className="text-sm font-semibold">
+                {batch
+                  ? files.length + " of 20 files selected"
+                  : "Selected file"}
+              </p>
+            )}
+            {files.map(({ file, error }, i) => (
+              <div
+                key={i}
+                className="flex items-center gap-3 rounded-xl border border-stone-200 p-3"
               >
-                <X />
-              </Button>
+                <FileText className="text-primary" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold">{file.name}</p>
+                  <p className="muted">
+                    {Math.ceil(file.size / 1024).toLocaleString()} KiB
+                  </p>
+                  {error && (
+                    <p role="alert" className="text-sm text-rose-700">
+                      {error}
+                    </p>
+                  )}
+                </div>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label={"Remove " + file.name}
+                  onClick={() => {
+                    setFiles(files.filter((_, index) => i !== index));
+                    setIssue(null);
+                  }}
+                >
+                  <X />
+                </Button>
+              </div>
+            ))}
+            <div className="flex items-start gap-3">
+              <ShieldCheck className="mt-1 text-stone-500" size={19} />
+              <p className="muted">
+                Only analyze documents you have permission to review. Gemini
+                receives resume text. Reports stay in this tab and may include
+                personal information.
+              </p>
             </div>
-          ))}
-          <p className="muted">
-            Only analyze documents you have permission to review. Gemini
-            receives resume text. Reports stay in this tab and may include
-            personal information.
-          </p>
-          <Button
-            disabled={!files.length}
-            onClick={() => {
-              setIssue(null);
-              work.mutate();
-            }}
-          >
-            {files.some((f) => f.error)
-              ? "Retry unfinished files"
-              : batch
-                ? "Analyze batch"
-                : "Analyze resume"}
-          </Button>
-        </section>
+            <Button
+              className="w-full"
+              size="lg"
+              disabled={!files.length}
+              onClick={() => {
+                setIssue(null);
+                work.mutate();
+              }}
+            >
+              <Sparkles />
+              {files.some((f) => f.error)
+                ? "Retry unfinished files"
+                : batch
+                  ? "Analyze batch"
+                  : "Analyze resume"}
+            </Button>
+          </section>
+          <aside className="panel">
+            <h2 className="text-lg">Before you upload</h2>
+            <ul className="mt-4 space-y-4">
+              {[
+                "Use a text-based PDF or DOCX. Scans without selectable text won’t work.",
+                "Remove password protection from PDFs.",
+                "Keep each resume at or below 4 MiB and within 15,000 characters.",
+                ...(batch
+                  ? [
+                      "Keep this tab open while files are reviewed one at a time.",
+                    ]
+                  : []),
+              ].map((tip) => (
+                <li key={tip} className="muted flex gap-3">
+                  <CheckCircle2 size={17} className="mt-1 text-teal-700" />
+                  {tip}
+                </li>
+              ))}
+            </ul>
+            <p className="muted mt-5 border-t border-stone-200 pt-4">
+              Download your results before closing this tab. A JSON export lets
+              you restore them later.
+            </p>
+          </aside>
+        </div>
       ) : (
         !items.length && (
           <p className="muted">
