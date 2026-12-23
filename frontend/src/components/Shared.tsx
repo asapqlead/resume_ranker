@@ -1,3 +1,4 @@
+import mark from "@/mark.svg?inline";
 import { CircleAlert } from "lucide-react";
 import { extremes, type Analysis } from "@/lib/api";
 export function Brand() {
@@ -6,7 +7,7 @@ export function Brand() {
       href="/"
       className="inline-flex items-center gap-2.5 text-[22px] font-bold tracking-tight"
     >
-      <img src="/mark.svg" width="34" height="34" alt="" />
+      <img src={mark} width="34" height="34" alt="" />
       SmartRecruit
     </a>
   );
